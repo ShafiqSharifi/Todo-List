@@ -1,21 +1,56 @@
 
 import { useEffect, useReducer } from "react";
-import TodoForm from "./TodoForm.jsx";
-import TodoList from "./TodoList/TodoList.jsx";
-import SortBy from "../../shared/SortBy.jsx";
-import FilterInput from "../../shared/FilterInput.jsx";
-import useDebounce from "../../utils/useDebounce.js";
+import { useSearchParams } from "react-router";
+
+import TodoForm from "../features/Todos/TodoForm.jsx";
+import TodoList from "../features/Todos/TodoList/TodoList.jsx";
+
+import SortBy from "../shared/SortBy.jsx";
+import FilterInput from "../shared/FilterInput.jsx";
+import StatusFilter from "../shared/StatusFilter.jsx";
+
+import useDebounce from "../utils/useDebounce.js";
+
 import {
   todoReducer,
   initialTodoState,
   TODO_ACTIONS,
-} from "../../reducers/todoReducer.js";
-import { useAuth } from "../../contexts/AuthContext.jsx";
+} from "../reducers/todoReducer.js";
+
+import { useAuth } from "../contexts/AuthContext.jsx";
 
 function TodosPage() {
   const { token } = useAuth();
 
-  const [state, dispatch] = useReducer(todoReducer, initialTodoState);
+  const [state, dispatch] = useReducer(
+    todoReducer,
+    initialTodoState
+  );
+
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // Read status and pagination from URL
+  const statusFilter = searchParams.get("status") || "all";
+
+  const pageParam = parseInt(
+    searchParams.get("page") ?? "0",
+    10
+  );
+
+  const limitParam = parseInt(
+    searchParams.get("limit") ?? "99",
+    10
+  );
+
+  const page =
+    Number.isFinite(pageParam) && pageParam >= 0
+      ? pageParam
+      : 0;
+
+  const limit =
+    Number.isFinite(limitParam) && limitParam > 0
+      ? limitParam
+      : 99;
 
   const {
     todoList,
@@ -30,6 +65,7 @@ function TodosPage() {
 
   const debouncedFilterTerm = useDebounce(filterTerm, 300);
 
+  // Fetch todos from API
   useEffect(() => {
     let ignore = false;
 
@@ -42,7 +78,8 @@ function TodosPage() {
         const paramsObject = {
           sortBy,
           sortDirection,
-          limit: 100,
+          page,
+          limit,
         };
 
         if (debouncedFilterTerm) {
@@ -104,8 +141,16 @@ function TodosPage() {
     return () => {
       ignore = true;
     };
-  }, [token, sortBy, sortDirection, debouncedFilterTerm]);
+  }, [
+    token,
+    sortBy,
+    sortDirection,
+    debouncedFilterTerm,
+    page,
+    limit,
+  ]);
 
+  // Add a new todo
   async function addTodo(todoTitle) {
     const newTodo = {
       id: Date.now(),
@@ -158,8 +203,11 @@ function TodosPage() {
     }
   }
 
+  // Complete a todo
   async function completeTodo(id) {
-    const originalTodo = todoList.find(todo => todo.id === id);
+    const originalTodo = todoList.find(
+      (todo) => todo.id === id
+    );
 
     if (!originalTodo) {
       return;
@@ -203,9 +251,10 @@ function TodosPage() {
     }
   }
 
+  // Update an existing todo
   async function updateTodo(editedTodo) {
     const originalTodo = todoList.find(
-      todo => todo.id === editedTodo.id
+      (todo) => todo.id === editedTodo.id
     );
 
     if (!originalTodo) {
@@ -220,18 +269,21 @@ function TodosPage() {
     });
 
     try {
-      const response = await fetch(`/api/tasks/${editedTodo.id}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-TOKEN": token,
-        },
-        credentials: "include",
-        body: JSON.stringify({
-          title: editedTodo.title,
-          isCompleted: editedTodo.isCompleted,
-        }),
-      });
+      const response = await fetch(
+        `/api/tasks/${editedTodo.id}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-TOKEN": token,
+          },
+          credentials: "include",
+          body: JSON.stringify({
+            title: editedTodo.title,
+            isCompleted: editedTodo.isCompleted,
+          }),
+        }
+      );
 
       if (!response.ok) {
         throw new Error("Failed to update todo");
@@ -251,6 +303,7 @@ function TodosPage() {
     }
   }
 
+  // Search term handler
   function handleFilterChange(newTerm) {
     dispatch({
       type: TODO_ACTIONS.SET_FILTER,
@@ -258,6 +311,18 @@ function TodosPage() {
         filterTerm: newTerm,
       },
     });
+  }
+
+  // Pagination handler
+  function handlePageChange(nextPage) {
+    const safePage = Math.max(0, nextPage);
+
+    const nextParams = new URLSearchParams(searchParams);
+
+    nextParams.set("page", String(safePage));
+    nextParams.set("limit", String(limit));
+
+    setSearchParams(nextParams);
   }
 
   return (
@@ -328,6 +393,8 @@ function TodosPage() {
         }
       />
 
+      <StatusFilter />
+
       <FilterInput
         filterTerm={filterTerm}
         onFilterChange={handleFilterChange}
@@ -340,7 +407,27 @@ function TodosPage() {
         onCompleteTodo={completeTodo}
         onUpdateTodo={updateTodo}
         dataVersion={dataVersion}
+        statusFilter={statusFilter}
       />
+
+      <div>
+        <button
+          type="button"
+          onClick={() => handlePageChange(page - 1)}
+          disabled={page === 0}
+        >
+          Previous
+        </button>
+
+        <span> Page {page + 1} </span>
+
+        <button
+          type="button"
+          onClick={() => handlePageChange(page + 1)}
+        >
+          Next
+        </button>
+      </div>
     </div>
   );
 }
